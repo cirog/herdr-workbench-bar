@@ -6,7 +6,7 @@ export default class WorkbenchBar extends View {
   render() {
     const t = theme();
     const stop = (_event, cx) => cx.stop_propagation();
-    const button = (id, label, name) =>
+    const button = (id, label, onClick) =>
       div()
         .id(id)
         .flex_none()
@@ -20,7 +20,7 @@ export default class WorkbenchBar extends View {
         .text_color(t.dim)
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_mouse_down("left", stop)
-        .on_click(() => run("mod.open", { name }))
+        .on_click(onClick)
         .child(label);
 
     return h_flex()
@@ -42,7 +42,7 @@ export default class WorkbenchBar extends View {
           .text_color(t.foreground)
           .child("IntraBench"),
       )
-      .child(button("open-vscode", "Open in VS Code", "open-vscode"))
-      .child(button("todo", "Todo", "todo"));
+      .child(button("open-vscode", "Open in VS Code", () => run("mod.open", { name: "open-vscode" })))
+      .child(button("todo", "Todo", () => run("layout.toggle", { id: "todo" })));
   }
 }
