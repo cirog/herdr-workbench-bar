@@ -33,6 +33,15 @@ export default class WorkbenchBar extends View {
       .bg(t.chrome)
       .border_b(1)
       .border_color(t.border)
+      .child(
+        div()
+          .flex_none()
+          .mr(8)
+          .text_size(13)
+          .font_weight(600)
+          .text_color(t.foreground)
+          .child("IntraBench"),
+      )
       .child(button("open-vscode", "Open in VS Code", "open-vscode"))
       .child(button("todo", "Todo", "todo"));
   }

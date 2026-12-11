@@ -1,12 +1,12 @@
-# Workbench Bar
+# IntraBench
 
-Workbench Bar adds a slim strip above your Herdr workspace. **Open in VS Code** opens the current folder in the editor. **Todo** opens your Prompt Queue. The bar uses your current theme and leaves your workspace controls as they are.
+IntraBench adds a slim strip above your Herdr workspace. Its right side shows the **IntraBench** label, **Open in VS Code**, and **Todo**. The buttons open the current folder in VS Code and your Prompt Queue. The bar follows your current theme and leaves workspace controls unchanged.
 
-![Workbench Bar](preview.png)
+![IntraBench](preview.png)
 
 ## What you see
 
-The top strip is 34 px tall at 100% zoom. It uses the current theme's chrome color and a 1 px bottom border. The left stays empty for the macOS window controls. On the right, **Open in VS Code** comes before **Todo**. The strip has 10 px side padding and a 4 px gap between buttons. Each button is 26 px tall with 8 px side padding, 6 px corner radii, and 13 px dim text in the current UI font.
+The top strip is 34 px tall at 100% zoom. It uses the current theme's chrome color and a 1 px bottom border. The left stays empty for the macOS window controls. On the right, the 13 px semibold **IntraBench** label comes before **Open in VS Code**, which comes before **Todo**. The label uses the theme foreground and an 8 px right margin. The strip has 10 px side padding and a 4 px gap between children. Each button is 26 px tall with 8 px side padding, 6 px corner radii, and 13 px dim text in the current UI font.
 
 ## How it behaves
 
@@ -16,8 +16,8 @@ The top strip is 34 px tall at 100% zoom. It uses the current theme's chrome col
 
 ## Built from
 
-1. Make `mods/workbench-bar/mod.json` with `{"place":"top","size":34}`. Herdr docks one 34 px block above the existing layout. Keep the person's layout out of the package.
-2. In `mods/workbench-bar/main.js`, default-export a `View` subclass from `gpui-kit`. Render a full-size, right-aligned `h_flex()` from `gpui-base` with `theme().chrome` and a bottom border in `theme().border`. Use two non-shrinking `div()` buttons with the sizes above and theme colors `dim`, `hover`, and `foreground`.
+1. Make `mods/workbench-bar/mod.json` with `{"title":"IntraBench","place":"top","size":34}`. Herdr docks one 34 px block above the existing layout. Keep the person's layout out of the package.
+2. In `mods/workbench-bar/main.js`, default-export a `View` subclass from `gpui-kit`. Render a full-size, right-aligned `h_flex()` from `gpui-base` with `theme().chrome` and a bottom border in `theme().border`. Add a plain, noninteractive, non-shrinking `div()` label before **Open in VS Code**, with 13 px semibold theme foreground text and an 8 px right margin. Keep the two buttons at the sizes above and use the theme colors `dim`, `hover`, and `foreground`.
 3. Give the buttons IDs `open-vscode` and `todo`. Stop propagation on left mouse-down, then on click call `run("mod.open", { name })` with the matching ID. Import `run` and `theme` from `herdr`. The bar takes no props, stores no state, and uses no art, files, network calls, or programs of its own.
 
 ## Watch out
@@ -29,6 +29,6 @@ The top strip is 34 px tall at 100% zoom. It uses the current theme's chrome col
 
 ## Done when
 
-- The Herdr mod check passes. The strip appears above the workspace, and the original sidebar, tabs, panes, and theme remain in use.
+- The Herdr mod check passes. The strip appears above the workspace with the **IntraBench** label before **Open in VS Code**; the original sidebar, tabs, panes, and theme remain in use.
 - With a terminal focused, **Open in VS Code** opens its folder and **Todo** shows its Prompt Queue without sending a prompt.
 - The package contains the mod folder, this recipe, and a screenshot of the rendered bar named **preview.png**.
