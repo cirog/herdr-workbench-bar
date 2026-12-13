@@ -10,31 +10,25 @@ const DEFAULT_BASALT_URL = "https://talos.taile4d581.ts.net:30001/metrics";
 
 const REFRESH_MS = 2000;
 
-function fmtTps(v) {
-  if (typeof v !== "number" || !Number.isFinite(v)) return "–";
-  return v >= 10 ? `${Math.round(v)}/s` : `${v.toFixed(1)}/s`;
+function fmtNum(v, digits) {
+  return typeof v === "number" && Number.isFinite(v) ? v.toFixed(digits) : "–";
 }
 
-function fmtSlots(active, total) {
-  if (typeof active !== "number" || !Number.isFinite(active)) return "–";
-  if (typeof total !== "number" || !Number.isFinite(total)) return `${Math.round(active)}`;
-  return `${Math.round(active)}/${Math.round(total)}`;
-}
-
-// Basalt /metrics shape: { live: { tok_s, slots: { total, active, queue_depth } } }
+// Basalt /metrics shape: { live: { tok_s, slots: { active, total } },
+// hardware: { cpu, gpus: [ { util, power, … } ] } }
 function statsFromBasalt(payload) {
   const live = payload && payload.live;
-  if (!live || typeof live !== "object") return null;
-  const slots = live.slots && typeof live.slots === "object" ? live.slots : {};
-  return {
-    tps: fmtTps(live.tok_s),
-    slots: fmtSlots(slots.active, slots.total),
-  };
+  const hw = payload && payload.hardware;
+  const gpu = hw && Array.isArray(hw.gpus) && hw.gpus[0] ? hw.gpus[0] : {};
+  const line =
+    `Talos: ${fmtNum(hw && hw.cpu, 0)}% ${fmtNum(gpu.util, 0)}% ${fmtNum(gpu.power, 1)}w | ` +
+    `${fmtNum(live && live.tok_s, 0)}t/s ${fmtNum(live && live.slots && live.slots.active, 0)} slots`;
+  return { line };
 }
 
 export default class WorkbenchBar extends View {
   init(_props, cx) {
-    this.stats = { tps: "–", slots: "–" };
+    this.stats = { line: "–" };
     cx.timer.every(REFRESH_MS, (cx) => this.refresh(cx));
     this.refresh(cx);
   }
@@ -45,11 +39,10 @@ export default class WorkbenchBar extends View {
       try {
         const response = await fetch(url);
         if (!response.ok) return;
-        const stats = statsFromBasalt(await response.json());
-        if (stats) {
-          this.stats = stats;
-          cx.notify();
-        }
+        const payload = await response.json();
+        if (!payload || typeof payload !== "object") return;
+        this.stats = statsFromBasalt(payload);
+        cx.notify();
       } catch (_err) {
         // Source unreachable; keep the last known stats on the bar.
       }
@@ -76,35 +69,38 @@ export default class WorkbenchBar extends View {
         .on_click(onClick)
         .child(label);
 
-    const stat = (label, value) =>
-      div()
-        .flex_none()
-        .text_size(13)
-        .text_color(t.dim)
-        .child(`${label} ${value}`);
-
     return h_flex()
       .size_full()
       .min_w(0)
       .px(10)
       .gap(4)
       .items_center()
-      .justify_end()
+      .justify_between()
       .bg(t.chrome)
       .border_b(1)
       .border_color(t.border)
-      .child(stat("tok/s", this.stats.tps))
-      .child(stat("slots", this.stats.slots))
+      .child(
+        h_flex()
+          .gap(4)
+          .items_center()
+          .child(
+            div()
+              .flex_none()
+              .mr(8)
+              .text_size(13)
+              .font_weight(600)
+              .text_color(t.foreground)
+              .child("IntraBench"),
+          )
+          .child(button("open-vscode", "Open in VS Code", () => run("mod.open", { name: "open-vscode" })))
+          .child(button("todo", "Todo", () => run("layout.toggle", { id: "todo" }))),
+      )
       .child(
         div()
           .flex_none()
-          .mr(8)
           .text_size(13)
-          .font_weight(600)
-          .text_color(t.foreground)
-          .child("IntraBench"),
-      )
-      .child(button("open-vscode", "Open in VS Code", () => run("mod.open", { name: "open-vscode" })))
-      .child(button("todo", "Todo", () => run("layout.toggle", { id: "todo" })));
+          .text_color(t.dim)
+          .child(this.stats.line),
+      );
   }
 }
