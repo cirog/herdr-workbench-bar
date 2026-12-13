@@ -47,6 +47,7 @@ function queries() {
     cpu: "bar:cpu_percent",
     gpu_util: "bar:gpu_utilization_percent",
     watts: "bar:gpu_power_watts",
+    temp: "bar:gpu_temperature_celsius",
     net_up: "bar:internet_tx_bytes_per_second",
     net_down: "bar:internet_rx_bytes_per_second",
     tok_s: "bar:llm_decode_tokens_per_second",
@@ -85,6 +86,22 @@ function loadColor(pct) {
   return "#f87171";
 }
 
+// Temperature colors in four bands, scaled to DGX Spark / GB10 GPU temps
+// (NVIDIA: GPU peaks 80-82 °C under sustained load, throttles near 90 °C,
+// shutdown limit ~95 °C):
+//   green  below 60 °C  — cool, plenty of headroom
+//   yellow 60-74 °C     — warm, normal under load
+//   red    75-84 °C     — hot, watch it
+//   purple 85 °C+       — critical, near the throttle/shutdown point
+// null falls back to the theme foreground (missing values).
+function tempColor(c) {
+  if (typeof c !== "number" || !Number.isFinite(c)) return null;
+  if (c < 60) return "#4ade80";
+  if (c < 75) return "#fbbf24";
+  if (c < 85) return "#f87171";
+  return "#a78bfa";
+}
+
 // Icon colors: concrete hex so the bar looks the same on every theme.
 const COLOR = {
   host: "#60a5fa", // blue   — 🖥️ host icon
@@ -93,6 +110,7 @@ const COLOR = {
   llm: "#c084fc",  // purple — 🤖 and ⚡ tok/s
   req: "#f472b6",  // pink   — 💬 requests
   jobs: "#fbbf24", // amber  — 📋 xyops jobs
+  temp: "#fb923c", // orange — 🌡️ temperature icon
   sep: "#6b7280",  // gray   — · separators
 };
 
@@ -116,6 +134,9 @@ function statsFromValues(v) {
       txt("% "),
       num("watts", v.watts),
       txt("w "),
+      txt("🌡️ ", COLOR.temp),
+      num("temp", v.temp, tempColor(v.temp)),
+      txt("c "),
       txt("↑", COLOR.up),
       num("up", up.n, COLOR.up),
       txt(`${up.unit} `, COLOR.up),
