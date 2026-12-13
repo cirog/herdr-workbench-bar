@@ -110,7 +110,6 @@ const COLOR = {
   llm: "#c084fc",  // purple — 🤖 and ⚡ tok/s
   req: "#f472b6",  // pink   — 💬 requests
   jobs: "#fbbf24", // amber  — 📋 xyops jobs
-  temp: "#fb923c", // orange — 🌡️ temperature icon
   sep: "#6b7280",  // gray   — · separators
 };
 
@@ -134,7 +133,6 @@ function statsFromValues(v) {
       txt("% "),
       num("watts", v.watts),
       txt("w "),
-      txt("🌡️ ", COLOR.temp),
       num("temp", v.temp, tempColor(v.temp)),
       txt("c "),
       txt("↑", COLOR.up),
