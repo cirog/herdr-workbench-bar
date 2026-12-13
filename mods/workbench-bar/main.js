@@ -10,6 +10,7 @@ const DEFAULT_BASALT_URL = "https://talos.taile4d581.ts.net:30001/metrics";
 
 const REFRESH_MS = 2000;
 const WINDOW_MS = 5000;
+const MONO_FONT = "Menlo";
 
 function fmtNum(v, digits) {
   return typeof v === "number" && Number.isFinite(v) ? v.toFixed(digits) : "–";
@@ -17,6 +18,7 @@ function fmtNum(v, digits) {
 
 // Pad a value to a fixed field width (right-aligned) so each value keeps the
 // same position in the line even when digits change; – pads to the same width.
+// The line renders in a monospace font, so space padding aligns pixel-exactly.
 function padField(text, width) {
   return text.padStart(width);
 }
@@ -35,24 +37,34 @@ function avgWindow(samples, now) {
 
 // Basalt /metrics shape: { live: { tok_s, slots: { active, total } },
 // hardware: { cpu, gpus: [ { util, power, … } ] } }
+// Returns segments: { text, bold }. Bold marks the numbers only; labels,
+// units, and the LLM: separator stay regular weight.
 function statsFromBasalt(payload, tokSAvg, wattAvg) {
   const live = payload && payload.live;
   const hw = payload && payload.hardware;
   const gpu = hw && Array.isArray(hw.gpus) && hw.gpus[0] ? hw.gpus[0] : {};
-  const line =
-    `Talos: ` +
-    `${padField(fmtNum(hw && hw.cpu, 0), 3)}% ` +
-    `${padField(fmtNum(gpu.util, 0), 3)}% ` +
-    `${padField(fmtNum(wattAvg, 0), 4)}w ` +
-    `LLM: ` +
-    `${padField(fmtNum(tokSAvg, 0), 5)}t/s ` +
-    `${padField(fmtNum(live && live.slots && live.slots.active, 0), 2)} slots`;
-  return { line };
+  const num = (v, width) => ({ text: padField(fmtNum(v, 0), width), bold: true });
+  const txt = (text) => ({ text, bold: false });
+  return {
+    segments: [
+      txt("Talos: "),
+      num(hw && hw.cpu, 3),
+      txt("% "),
+      num(gpu.util, 3),
+      txt("% "),
+      num(wattAvg, 4),
+      txt("w LLM: "),
+      num(tokSAvg, 5),
+      txt("t/s "),
+      num(live && live.slots && live.slots.active, 2),
+      txt(" slots"),
+    ],
+  };
 }
 
 export default class WorkbenchBar extends View {
   init(_props, cx) {
-    this.stats = { line: "–" };
+    this.stats = statsFromBasalt({}, 0, "–");
     this.samples = [];
     cx.timer.every(REFRESH_MS, (cx) => this.refresh(cx));
     this.refresh(cx);
@@ -135,9 +147,16 @@ export default class WorkbenchBar extends View {
       .child(
         div()
           .flex_none()
+          .flex()
+          .items_center()
           .text_size(13)
           .text_color(t.foreground)
-          .child(this.stats.line),
+          .font_family(MONO_FONT)
+          .children(
+            this.stats.segments.map((s) =>
+              div().font_weight(s.bold ? 600 : 400).child(s.text),
+            ),
+          ),
       );
   }
 }
