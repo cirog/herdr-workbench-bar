@@ -9,10 +9,6 @@ import { run, theme, props } from "herdr";
 const DEFAULT_PROM_URL = "https://talos.taile4d581.ts.net:9090";
 
 const REFRESH_MS = 2000;
-// Prometheus scrapes every 15 s, so a 5 s window often holds no samples and
-// avg_over_time returns nothing. 30 s spans two or three scrapes and averages
-// them, which reads as a smooth short-term average.
-const WINDOW_S = 30;
 const MONO_FONT = "Menlo";
 
 function fmtNum(v, digits) {
@@ -41,22 +37,20 @@ function fmtRate(v) {
   return { n: Math.round(v / 1024), unit: "MB/s" };
 }
 
-// Instant queries against Prometheus. Basalt stays vanilla: the engine only
-// exposes its own metrics and every mapping lives here and in Prometheus.
-// tok/s and watts average the samples in a sliding window via avg_over_time;
-// net rates are gauges read as-is.
+// Instant queries against Prometheus recording rules. The rules precompute
+// 3-second averages so the bar pulls finished values and does no windowing
+// of its own. Prometheus scrapes every 1 s, so each rule always spans three
+// samples.
 function queries() {
   return {
-    // Host metrics from generic exporters: CPU from node_exporter, GPU from
-    // gpu_metrics (nvidia-smi). Basalt only supplies engine-specific signals.
-    cpu: '100 - (avg(rate(node_cpu_seconds_total{mode="idle"}[1m])) * 100)',
-    gpu_util: "avg(node_gpu_utilization_percent)",
-    watts: `avg_over_time(avg(node_gpu_power_watts)[${WINDOW_S}s:])`,
-    net_up: "node_internet_tx_bytes_per_second",
-    net_down: "node_internet_rx_bytes_per_second",
-    tok_s: `avg_over_time(basalt_decode_tokens_per_second[${WINDOW_S}s:])`,
-    slots: "sum(basalt_requests_running)",
-    xyops: "xyops_active_jobs",
+    cpu: "bar:cpu_percent",
+    gpu_util: "bar:gpu_utilization_percent",
+    watts: "bar:gpu_power_watts",
+    net_up: "bar:internet_tx_bytes_per_second",
+    net_down: "bar:internet_rx_bytes_per_second",
+    tok_s: "bar:llm_decode_tokens_per_second",
+    slots: "bar:llm_requests_running",
+    xyops: "bar:xyops_active_jobs",
   };
 }
 
