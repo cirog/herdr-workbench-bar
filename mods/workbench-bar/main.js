@@ -15,6 +15,12 @@ function fmtNum(v, digits) {
   return typeof v === "number" && Number.isFinite(v) ? v.toFixed(digits) : "–";
 }
 
+// Pad a value to a fixed field width (right-aligned) so each value keeps the
+// same position in the line even when digits change; – pads to the same width.
+function padField(text, width) {
+  return text.padStart(width);
+}
+
 // Sliding window: average the samples from the last WINDOW_MS. Idle servers
 // report null tok_s; record those as 0 so tok/s reads 0, never –. Wattage
 // averages only samples with a finite power value; no samples shows –.
@@ -34,8 +40,13 @@ function statsFromBasalt(payload, tokSAvg, wattAvg) {
   const hw = payload && payload.hardware;
   const gpu = hw && Array.isArray(hw.gpus) && hw.gpus[0] ? hw.gpus[0] : {};
   const line =
-    `Talos: ${fmtNum(hw && hw.cpu, 0)}% ${fmtNum(gpu.util, 0)}% ${fmtNum(wattAvg, 0)}w | ` +
-    `${fmtNum(tokSAvg, 0)}t/s ${fmtNum(live && live.slots && live.slots.active, 0)} slots`;
+    `Talos: ` +
+    `${padField(fmtNum(hw && hw.cpu, 0), 3)}% ` +
+    `${padField(fmtNum(gpu.util, 0), 3)}% ` +
+    `${padField(fmtNum(wattAvg, 0), 4)}w ` +
+    `LLM: ` +
+    `${padField(fmtNum(tokSAvg, 0), 5)}t/s ` +
+    `${padField(fmtNum(live && live.slots && live.slots.active, 0), 2)} slots`;
   return { line };
 }
 
