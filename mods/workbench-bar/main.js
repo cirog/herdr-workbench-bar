@@ -37,14 +37,26 @@ function avgWindow(samples, now) {
 
 // Basalt /metrics shape: { live: { tok_s, slots: { active, total } },
 // hardware: { cpu, gpus: [ { util, power, … } ] } }
+// Pick the unit for a bytes/s value: KB/s below 1 MB/s, MB/s at or above it.
+// Returns a rounded numeric value (n) plus the unit; n is null when the rate
+// is missing, so num() pads it to – like any other absent field.
+function fmtRate(v) {
+  if (typeof v !== "number" || !Number.isFinite(v)) return { n: null, unit: "–" };
+  if (v < 1024) return { n: Math.round(v), unit: "KB/s" };
+  return { n: Math.round(v / 1024), unit: "MB/s" };
+}
+
 // Returns segments: { text, bold }. Bold marks the numbers only; labels,
-// units, and the LLM: separator stay regular weight.
+// units, and the LLM: separator stay regular weight. Net up/down follow the
+// wattage; up and down may use different units.
 function statsFromBasalt(payload, tokSAvg, wattAvg) {
   const live = payload && payload.live;
   const hw = payload && payload.hardware;
   const gpu = hw && Array.isArray(hw.gpus) && hw.gpus[0] ? hw.gpus[0] : {};
   const num = (v, width) => ({ text: padField(fmtNum(v, 0), width), bold: true });
   const txt = (text) => ({ text, bold: false });
+  const up = fmtRate(hw && hw.net_up_bytes_s);
+  const down = fmtRate(hw && hw.net_down_bytes_s);
   return {
     segments: [
       txt("Talos: "),
@@ -53,7 +65,11 @@ function statsFromBasalt(payload, tokSAvg, wattAvg) {
       num(gpu.util, 3),
       txt("% "),
       num(wattAvg, 4),
-      txt("w LLM: "),
+      txt("w "),
+      num(up.n, 5),
+      txt(` ${up.unit} `),
+      num(down.n, 5),
+      txt(` ${down.unit}  - LLM: `),
       num(tokSAvg, 5),
       txt("t/s "),
       num(live && live.slots && live.slots.active, 2),
