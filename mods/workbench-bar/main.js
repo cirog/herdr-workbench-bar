@@ -9,28 +9,32 @@ import { run, theme, props } from "herdr";
 const DEFAULT_BASALT_URL = "https://talos.taile4d581.ts.net:30001/metrics";
 
 const REFRESH_MS = 2000;
-const TOK_S_WINDOW_MS = 5000;
+const WINDOW_MS = 5000;
 
 function fmtNum(v, digits) {
   return typeof v === "number" && Number.isFinite(v) ? v.toFixed(digits) : "–";
 }
 
-// Sliding window: average the tok/s samples from the last TOK_S_WINDOW_MS.
-// Idle servers report null tok_s; record those as 0 so the line reads 0, never –.
-function avgTokS(samples, now) {
-  const kept = samples.filter((s) => now - s.t <= TOK_S_WINDOW_MS);
-  if (!kept.length) return { avg: 0, kept };
-  return { avg: kept.reduce((sum, s) => sum + s.v, 0) / kept.length, kept };
+// Sliding window: average the samples from the last WINDOW_MS. Idle servers
+// report null tok_s; record those as 0 so tok/s reads 0, never –. Wattage
+// averages only samples with a finite power value; no samples shows –.
+function avgWindow(samples, now) {
+  const kept = samples.filter((s) => now - s.t <= WINDOW_MS);
+  if (!kept.length) return { tokS: 0, watts: "–", kept };
+  const tokS = kept.reduce((sum, s) => sum + s.v, 0) / kept.length;
+  const watts = kept.map((s) => s.w).filter((w) => typeof w === "number" && Number.isFinite(w));
+  const avgWatts = watts.length ? watts.reduce((a, b) => a + b, 0) / watts.length : "–";
+  return { tokS, watts: avgWatts, kept };
 }
 
 // Basalt /metrics shape: { live: { tok_s, slots: { active, total } },
 // hardware: { cpu, gpus: [ { util, power, … } ] } }
-function statsFromBasalt(payload, tokSAvg) {
+function statsFromBasalt(payload, tokSAvg, wattAvg) {
   const live = payload && payload.live;
   const hw = payload && payload.hardware;
   const gpu = hw && Array.isArray(hw.gpus) && hw.gpus[0] ? hw.gpus[0] : {};
   const line =
-    `Talos: ${fmtNum(hw && hw.cpu, 0)}% ${fmtNum(gpu.util, 0)}% ${fmtNum(gpu.power, 1)}w | ` +
+    `Talos: ${fmtNum(hw && hw.cpu, 0)}% ${fmtNum(gpu.util, 0)}% ${fmtNum(wattAvg, 0)}w | ` +
     `${fmtNum(tokSAvg, 0)}t/s ${fmtNum(live && live.slots && live.slots.active, 0)} slots`;
   return { line };
 }
@@ -53,12 +57,17 @@ export default class WorkbenchBar extends View {
         if (!payload || typeof payload !== "object") return;
         const now = Date.now();
         const live = payload.live;
+        const gpu =
+          payload.hardware && Array.isArray(payload.hardware.gpus) && payload.hardware.gpus[0]
+            ? payload.hardware.gpus[0]
+            : {};
         const tokS =
           live && typeof live.tok_s === "number" && Number.isFinite(live.tok_s) ? live.tok_s : 0;
-        this.samples.push({ t: now, v: tokS });
-        const { avg, kept } = avgTokS(this.samples, now);
+        const watts = typeof gpu.power === "number" && Number.isFinite(gpu.power) ? gpu.power : null;
+        this.samples.push({ t: now, v: tokS, w: watts });
+        const { tokS: tokSAvg, watts: wattAvg, kept } = avgWindow(this.samples, now);
         this.samples = kept;
-        this.stats = statsFromBasalt(payload, avg);
+        this.stats = statsFromBasalt(payload, tokSAvg, wattAvg);
         cx.notify();
       } catch (_err) {
         // Source unreachable; keep the last known stats on the bar.
@@ -116,7 +125,7 @@ export default class WorkbenchBar extends View {
         div()
           .flex_none()
           .text_size(13)
-          .text_color(t.dim)
+          .text_color(t.foreground)
           .child(this.stats.line),
       );
   }
