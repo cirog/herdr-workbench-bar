@@ -45,6 +45,7 @@ function fmtRate(v) {
 function queries() {
   return {
     cpu: "bar:cpu_percent",
+    mem: "bar:memory_percent",
     gpu_util: "bar:gpu_utilization_percent",
     watts: "bar:gpu_power_watts",
     temp: "bar:gpu_temperature_celsius",
@@ -121,6 +122,7 @@ function wattColor(w) {
 // Icon colors: concrete hex so the bar looks the same on every theme.
 const COLOR = {
   host: "#60a5fa", // blue   — 🖥️ host icon
+  mem: "#22d3ee",  // cyan   — 🧠 memory icon
   up: "#34d399",   // teal   — upload arrows and rate
   down: "#60a5fa", // blue   — download arrows and rate
   llm: "#c084fc",  // purple — 🤖 and ⚡ tok/s
@@ -146,6 +148,9 @@ function statsFromValues(v) {
       num("cpu", v.cpu, loadColor(v.cpu)),
       txt("% "),
       num("gpu", v.gpu_util, loadColor(v.gpu_util)),
+      txt("% "),
+      txt("🧠 ", COLOR.mem),
+      num("mem", v.mem, loadColor(v.mem)),
       txt("% "),
       num("watts", v.watts, wattColor(v.watts)),
       txt("w "),
