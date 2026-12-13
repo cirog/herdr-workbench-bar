@@ -102,6 +102,22 @@ function tempColor(c) {
   return "#a78bfa";
 }
 
+// Power colors in four bands, scaled to the GB10 SoC (NVIDIA: 140 W TDP;
+// measured GPU draw runs ~25-45 W light and ~70 W under sustained LLM load,
+// StorageReview across five OEMs):
+//   green  below 60 W   — light load, lots of headroom
+//   yellow 60-99 W      — sustained load, normal
+//   red    100-129 W    — heavy, approaching the TDP
+//   purple 130 W+       — at or above the GB10 SoC TDP
+// null falls back to the theme foreground (missing values).
+function wattColor(w) {
+  if (typeof w !== "number" || !Number.isFinite(w)) return null;
+  if (w < 60) return "#4ade80";
+  if (w < 100) return "#fbbf24";
+  if (w < 130) return "#f87171";
+  return "#a78bfa";
+}
+
 // Icon colors: concrete hex so the bar looks the same on every theme.
 const COLOR = {
   host: "#60a5fa", // blue   — 🖥️ host icon
@@ -131,7 +147,7 @@ function statsFromValues(v) {
       txt("% "),
       num("gpu", v.gpu_util, loadColor(v.gpu_util)),
       txt("% "),
-      num("watts", v.watts),
+      num("watts", v.watts, wattColor(v.watts)),
       txt("w "),
       num("temp", v.temp, tempColor(v.temp)),
       txt("c "),
