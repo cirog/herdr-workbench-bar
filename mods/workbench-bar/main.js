@@ -9,26 +9,36 @@ import { run, theme, props } from "herdr";
 const DEFAULT_BASALT_URL = "https://talos.taile4d581.ts.net:30001/metrics";
 
 const REFRESH_MS = 2000;
+const TOK_S_WINDOW_MS = 5000;
 
 function fmtNum(v, digits) {
   return typeof v === "number" && Number.isFinite(v) ? v.toFixed(digits) : "–";
 }
 
+// Sliding window: average the tok/s samples from the last TOK_S_WINDOW_MS.
+// Idle servers report null tok_s; record those as 0 so the line reads 0, never –.
+function avgTokS(samples, now) {
+  const kept = samples.filter((s) => now - s.t <= TOK_S_WINDOW_MS);
+  if (!kept.length) return { avg: 0, kept };
+  return { avg: kept.reduce((sum, s) => sum + s.v, 0) / kept.length, kept };
+}
+
 // Basalt /metrics shape: { live: { tok_s, slots: { active, total } },
 // hardware: { cpu, gpus: [ { util, power, … } ] } }
-function statsFromBasalt(payload) {
+function statsFromBasalt(payload, tokSAvg) {
   const live = payload && payload.live;
   const hw = payload && payload.hardware;
   const gpu = hw && Array.isArray(hw.gpus) && hw.gpus[0] ? hw.gpus[0] : {};
   const line =
     `Talos: ${fmtNum(hw && hw.cpu, 0)}% ${fmtNum(gpu.util, 0)}% ${fmtNum(gpu.power, 1)}w | ` +
-    `${fmtNum(live && live.tok_s, 0)}t/s ${fmtNum(live && live.slots && live.slots.active, 0)} slots`;
+    `${fmtNum(tokSAvg, 0)}t/s ${fmtNum(live && live.slots && live.slots.active, 0)} slots`;
   return { line };
 }
 
 export default class WorkbenchBar extends View {
   init(_props, cx) {
     this.stats = { line: "–" };
+    this.samples = [];
     cx.timer.every(REFRESH_MS, (cx) => this.refresh(cx));
     this.refresh(cx);
   }
@@ -41,7 +51,14 @@ export default class WorkbenchBar extends View {
         if (!response.ok) return;
         const payload = await response.json();
         if (!payload || typeof payload !== "object") return;
-        this.stats = statsFromBasalt(payload);
+        const now = Date.now();
+        const live = payload.live;
+        const tokS =
+          live && typeof live.tok_s === "number" && Number.isFinite(live.tok_s) ? live.tok_s : 0;
+        this.samples.push({ t: now, v: tokS });
+        const { avg, kept } = avgTokS(this.samples, now);
+        this.samples = kept;
+        this.stats = statsFromBasalt(payload, avg);
         cx.notify();
       } catch (_err) {
         // Source unreachable; keep the last known stats on the bar.
