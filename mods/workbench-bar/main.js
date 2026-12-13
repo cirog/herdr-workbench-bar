@@ -87,8 +87,10 @@ async function queryAll(url) {
 function statsFromValues(v) {
   const num = (key, x) => ({ text: padField(key, fmtNum(x, 0)), bold: true });
   const txt = (text) => ({ text, bold: false });
-  const up = fmtRate(v.net_up);
-  const down = fmtRate(v.net_down);
+  // The exporter reports bytes per second; fmtRate expects KB/s and picks
+  // MB/s at or above 1024 KB/s, so convert before formatting.
+  const up = fmtRate(v.net_up / 1024);
+  const down = fmtRate(v.net_down / 1024);
   return {
     segments: [
       txt("Talos: "),
