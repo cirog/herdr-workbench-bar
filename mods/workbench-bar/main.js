@@ -76,37 +76,62 @@ async function queryAll(url) {
   return out;
 }
 
-// Returns segments: { text, bold }. Bold marks the numbers only; labels,
-// units, and the LLM: separator stay regular weight. Net up/down follow the
-// wattage; up and down may use different units.
+// Load colors for percentage values: green under 60%, amber under 85%, red
+// at or above 85%. null falls back to the theme foreground (missing values).
+function loadColor(pct) {
+  if (typeof pct !== "number" || !Number.isFinite(pct)) return null;
+  if (pct < 60) return "#4ade80";
+  if (pct < 85) return "#fbbf24";
+  return "#f87171";
+}
+
+// Icon colors: concrete hex so the bar looks the same on every theme.
+const COLOR = {
+  host: "#60a5fa", // blue   — 🖥️ host icon
+  up: "#34d399",   // teal   — upload arrows and rate
+  down: "#60a5fa", // blue   — download arrows and rate
+  llm: "#c084fc",  // purple — 🤖 and ⚡ tok/s
+  req: "#f472b6",  // pink   — 💬 requests
+  jobs: "#fbbf24", // amber  — 📋 xyops jobs
+  sep: "#6b7280",  // gray   — · separators
+};
+
+// Returns segments: { text, bold, color }. Bold marks the numbers only;
+// icons, units, and separators stay regular weight. color is a concrete hex
+// or null (theme foreground). Icons replace the text labels: 🖥️ host,
+// 🤖 LLM, ⚡ tokens per second, 💬 running requests, 📋 xyops jobs.
 function statsFromValues(v) {
-  const num = (key, x) => ({ text: padField(key, fmtNum(x, 0)), bold: true });
-  const txt = (text) => ({ text, bold: false });
+  const num = (key, x, color = null) => ({ text: padField(key, fmtNum(x, 0)), bold: true, color });
+  const txt = (text, color = null) => ({ text, bold: false, color });
   // The exporter reports bytes per second; fmtRate expects KB/s and picks
   // MB/s at or above 1024 KB/s, so convert before formatting.
   const up = fmtRate(v.net_up / 1024);
   const down = fmtRate(v.net_down / 1024);
   return {
     segments: [
-      txt("Talos: "),
-      num("cpu", v.cpu),
+      txt("🖥️ ", COLOR.host),
+      num("cpu", v.cpu, loadColor(v.cpu)),
       txt("% "),
-      num("gpu", v.gpu_util),
+      num("gpu", v.gpu_util, loadColor(v.gpu_util)),
       txt("% "),
       num("watts", v.watts),
       txt("w "),
-      txt("↑"),
-      num("up", up.n),
-      txt(`${up.unit} `),
-      txt("↓"),
-      num("down", down.n),
-      txt(`${down.unit} - LLM: `),
-      num("tok", v.tok_s),
-      txt("t/s "),
-      num("req", v.slots),
-      txt("req - Xyops: "),
-      num("jobs", v.xyops),
-      txt("j"),
+      txt("↑", COLOR.up),
+      num("up", up.n, COLOR.up),
+      txt(`${up.unit} `, COLOR.up),
+      txt("↓", COLOR.down),
+      num("down", down.n, COLOR.down),
+      txt(`${down.unit} `, COLOR.down),
+      txt("· ", COLOR.sep),
+      txt("🤖 ", COLOR.llm),
+      txt("⚡", COLOR.llm),
+      num("tok", v.tok_s, COLOR.llm),
+      txt(" "),
+      txt("💬", COLOR.req),
+      num("req", v.slots, COLOR.req),
+      txt(" · ", COLOR.sep),
+      txt("📋 ", COLOR.jobs),
+      num("jobs", v.xyops, COLOR.jobs),
     ],
   };
 }
@@ -187,7 +212,10 @@ export default class WorkbenchBar extends View {
           .font_family(MONO_FONT)
           .children(
             this.stats.segments.map((s) =>
-              div().font_weight(s.bold ? 600 : 400).child(s.text),
+              div()
+                .font_weight(s.bold ? 600 : 400)
+                .text_color(s.color || t.foreground)
+                .child(s.text),
             ),
           ),
       );
