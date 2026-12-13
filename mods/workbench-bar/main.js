@@ -19,11 +19,17 @@ function fmtNum(v, digits) {
   return typeof v === "number" && Number.isFinite(v) ? v.toFixed(digits) : "–";
 }
 
-// Pad a value to a fixed field width (right-aligned) so each value keeps the
-// same position in the line even when digits change; – pads to the same width.
-// The line renders in a monospace font, so space padding aligns pixel-exactly.
-function padField(text, width) {
-  return text.padStart(width);
+// Pad a value to a column width that grows with the widest value seen so far,
+// so each value keeps its position when digits change and the bar widens as
+// needed but never leaves stray padding behind when values shrink. Padding is
+// per-column state. The line renders in a monospace font, so space padding
+// aligns pixel-exactly; – pads to the same width.
+const fieldWidths = new Map();
+function padField(key, text) {
+  const s = String(text);
+  const width = Math.max(fieldWidths.get(key) || 1, s.length);
+  fieldWidths.set(key, width);
+  return s.padStart(width);
 }
 
 // Pick the unit for a bytes/s value: KB/s below 1 MB/s, MB/s at or above it.
@@ -41,10 +47,11 @@ function fmtRate(v) {
 // net rates are gauges read as-is.
 function queries() {
   return {
-    // CPU from node_exporter; LLM signals from Basalt's own exposition.
+    // Host metrics from generic exporters: CPU from node_exporter, GPU from
+    // gpu_metrics (nvidia-smi). Basalt only supplies engine-specific signals.
     cpu: '100 - (avg(rate(node_cpu_seconds_total{mode="idle"}[1m])) * 100)',
-    gpu_util: "avg(basalt_gpu_utilization_ratio) * 100",
-    watts: `avg_over_time(avg(basalt_gpu_power_watts)[${WINDOW_S}s:])`,
+    gpu_util: "avg(node_gpu_utilization_percent)",
+    watts: `avg_over_time(avg(node_gpu_power_watts)[${WINDOW_S}s:])`,
     net_up: "node_internet_tx_bytes_per_second",
     net_down: "node_internet_rx_bytes_per_second",
     tok_s: `avg_over_time(basalt_decode_tokens_per_second[${WINDOW_S}s:])`,
@@ -78,29 +85,29 @@ async function queryAll(url) {
 // units, and the LLM: separator stay regular weight. Net up/down follow the
 // wattage; up and down may use different units.
 function statsFromValues(v) {
-  const num = (x, width) => ({ text: padField(fmtNum(x, 0), width), bold: true });
+  const num = (key, x) => ({ text: padField(key, fmtNum(x, 0)), bold: true });
   const txt = (text) => ({ text, bold: false });
   const up = fmtRate(v.net_up);
   const down = fmtRate(v.net_down);
   return {
     segments: [
       txt("Talos: "),
-      num(v.cpu, 3),
+      num("cpu", v.cpu),
       txt("% "),
-      num(v.gpu_util, 3),
+      num("gpu", v.gpu_util),
       txt("% "),
-      num(v.watts, 4),
+      num("watts", v.watts),
       txt("w "),
-      num(up.n, 5),
-      txt(` ${up.unit} `),
-      num(down.n, 5),
-      txt(` ${down.unit}  - LLM: `),
-      num(v.tok_s, 5),
+      num("up", up.n),
+      txt(`${up.unit} `),
+      num("down", down.n),
+      txt(`${down.unit} - LLM: `),
+      num("tok", v.tok_s),
       txt("t/s "),
-      num(v.slots, 2),
-      txt(" slots  - Xyops: "),
-      num(v.xyops, 2),
-      txt(" jobs"),
+      num("req", v.slots),
+      txt("req - Xyops: "),
+      num("jobs", v.xyops),
+      txt("j"),
     ],
   };
 }
