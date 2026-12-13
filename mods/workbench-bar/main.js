@@ -9,7 +9,10 @@ import { run, theme, props } from "herdr";
 const DEFAULT_PROM_URL = "https://talos.taile4d581.ts.net:9090";
 
 const REFRESH_MS = 2000;
-const WINDOW_S = 5;
+// Prometheus scrapes every 15 s, so a 5 s window often holds no samples and
+// avg_over_time returns nothing. 30 s spans two or three scrapes and averages
+// them, which reads as a smooth short-term average.
+const WINDOW_S = 30;
 const MONO_FONT = "Menlo";
 
 function fmtNum(v, digits) {
@@ -32,19 +35,20 @@ function fmtRate(v) {
   return { n: Math.round(v / 1024), unit: "MB/s" };
 }
 
-// Instant queries against Prometheus. The LLM signals use the engine-neutral
-// llm_* contract, so they stay stable if the engine behind the server changes.
-// tok/s and watts average the samples in a sliding 5 s window via
-// avg_over_time; net rates are gauges read as-is.
+// Instant queries against Prometheus. Basalt stays vanilla: the engine only
+// exposes its own metrics and every mapping lives here and in Prometheus.
+// tok/s and watts average the samples in a sliding window via avg_over_time;
+// net rates are gauges read as-is.
 function queries() {
   return {
-    cpu: "avg(llm_cpu_utilization_percent)",
-    gpu_util: "avg(llm_gpu_utilization_ratio) * 100",
-    watts: `avg_over_time(avg(llm_gpu_power_watts)[${WINDOW_S}s:])`,
+    // CPU from node_exporter; LLM signals from Basalt's own exposition.
+    cpu: '100 - (avg(rate(node_cpu_seconds_total{mode="idle"}[1m])) * 100)',
+    gpu_util: "avg(basalt_gpu_utilization_ratio) * 100",
+    watts: `avg_over_time(avg(basalt_gpu_power_watts)[${WINDOW_S}s:])`,
     net_up: "node_internet_tx_bytes_per_second",
     net_down: "node_internet_rx_bytes_per_second",
-    tok_s: `avg_over_time(llm_decode_tokens_per_second[${WINDOW_S}s:])`,
-    slots: "sum(llm_slots_active)",
+    tok_s: `avg_over_time(basalt_decode_tokens_per_second[${WINDOW_S}s:])`,
+    slots: "sum(basalt_requests_running)",
     xyops: "xyops_active_jobs",
   };
 }
