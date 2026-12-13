@@ -8,7 +8,8 @@ import { run, theme, props } from "herdr";
 // (Prometheus host). Override per host with a `promUrl` mod prop.
 const DEFAULT_PROM_URL = "https://talos.taile4d581.ts.net:9090";
 
-const REFRESH_MS = 2000;
+// Poll cadence matches the Prometheus scrape interval (1 s).
+const REFRESH_MS = 1000;
 const MONO_FONT = "Menlo";
 
 function fmtNum(v, digits) {
