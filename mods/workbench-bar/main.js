@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { run, theme, props } from "herdr";
+import { run, theme, props, exec } from "herdr";
 
 // Prometheus on Talos serves all captured metrics at /api/v1/query. The same
 // tailnet URL works from any machine on the network (including the Talos host
@@ -8,8 +8,12 @@ import { run, theme, props } from "herdr";
 // (Prometheus host). Override per host with a `promUrl` mod prop.
 const DEFAULT_PROM_URL = "https://talos.taile4d581.ts.net:9090";
 
-// Poll cadence matches the Prometheus scrape interval (1 s).
-const REFRESH_MS = 1000;
+// Adaptive cadence: while plugged in (or when the power state is unknown)
+// the bar polls Prometheus every 5 s. On battery, polling stops and the
+// right side shows just a battery icon; the once-a-minute power check
+// re-arms polling when AC returns.
+const AC_REFRESH_MS = 5000;
+const POWER_CHECK_MS = 60000;
 const MONO_FONT = "Menlo";
 
 function fmtNum(v, digits) {
@@ -119,6 +123,37 @@ function wattColor(w) {
   return "#a78bfa";
 }
 
+// Power source check, once a minute: macOS via pmset, Linux via sysfs
+// power_supply. Returns { state: "ac" | "battery", percent: number|null },
+// or null when the check fails or the machine reports no battery (a desktop
+// counts as plugged in).
+async function detectPower() {
+  try {
+    // QuickJS reports "macos" where Node reports "darwin"; accept both.
+    if (process.platform === "darwin" || process.platform === "macos") {
+      const r = await exec("pmset", ["-g", "batt"]);
+      if (r.code !== 0) return null;
+      const m = r.stdout.match(/(\d+)%/);
+      const percent = m ? Number(m[1]) : null;
+      if (/battery power/i.test(r.stdout)) return { state: "battery", percent };
+      if (/ac power/i.test(r.stdout)) return { state: "ac", percent };
+      return null;
+    }
+    const r = await exec("sh", ["-c",
+      "o=$(cat /sys/class/power_supply/*/online 2>/dev/null | head -1); " +
+      "c=$(cat /sys/class/power_supply/*/capacity 2>/dev/null | head -1); " +
+      "echo \"$o $c\""]);
+    if (r.code !== 0) return null;
+    const [o, c] = r.stdout.trim().split(/\s+/);
+    const percent = /^\d+$/.test(c || "") ? Number(c) : null;
+    if (o === "1") return { state: "ac", percent };
+    if (o === "0") return { state: "battery", percent };
+    return null;
+  } catch (_err) {
+    return null;
+  }
+}
+
 // Icon colors: concrete hex so the bar looks the same on every theme.
 const COLOR = {
   host: "#60a5fa", // blue   — 🖥️ host icon
@@ -142,8 +177,10 @@ function statsFromValues(v) {
   // MB/s at or above 1024 KB/s, so convert before formatting.
   const up = fmtRate(v.net_up / 1024);
   const down = fmtRate(v.net_down / 1024);
+  const powerIcon = v.power === "battery" ? "🔋 " : v.power === "ac" ? "🔌 " : "";
   return {
     segments: [
+      ...(powerIcon ? [txt(powerIcon)] : []),
       txt("🖥️ ", COLOR.host),
       num("cpu", v.cpu, loadColor(v.cpu)),
       txt("% "),
@@ -178,9 +215,40 @@ function statsFromValues(v) {
 
 export default class WorkbenchBar extends View {
   init(_props, cx) {
+    // Unknown until the first power check; treated as plugged in.
+    this.power = null;
+    this.batteryPct = null;
     this.stats = statsFromValues({});
-    cx.timer.every(REFRESH_MS, (cx) => this.refresh(cx));
-    this.refresh(cx);
+    this.statsTask = null;
+    this.armStatsTimer(cx);
+    cx.timer.every(POWER_CHECK_MS, (cx) => this.checkPower(cx));
+    this.checkPower(cx);
+  }
+
+  // Re-arm the stats timer for the current power state. On battery, polling
+  // stops (icon only); otherwise poll every AC_REFRESH_MS.
+  armStatsTimer(cx) {
+    if (this.statsTask) {
+      this.statsTask.cancel();
+      this.statsTask = null;
+    }
+    if (this.power === "battery") return;
+    this.statsTask = cx.timer.every(AC_REFRESH_MS, (cx) => this.refresh(cx));
+  }
+
+  checkPower(cx) {
+    cx.spawn(async (cx) => {
+      const p = await detectPower();
+      const state = p && p.state ? p.state : "ac"; // unknown counts as plugged in
+      const changed = state !== this.power;
+      this.power = state;
+      this.batteryPct = p ? p.percent : null;
+      if (changed) {
+        this.armStatsTimer(cx);
+        if (state !== "battery") this.refresh(cx);
+      }
+      cx.notify();
+    });
   }
 
   refresh(cx) {
@@ -188,12 +256,22 @@ export default class WorkbenchBar extends View {
       const url = (props() && props().promUrl) || DEFAULT_PROM_URL;
       try {
         const values = await queryAll(url);
-        this.stats = statsFromValues(values);
+        this.stats = statsFromValues({ ...values, power: this.power });
         cx.notify();
       } catch (_err) {
         // Source unreachable; keep the last known stats on the bar.
       }
     });
+  }
+
+  // Right-side line: the full stats strip, or just a battery icon with the
+  // charge percent while on battery.
+  rightSegments() {
+    if (this.power === "battery") {
+      const pct = typeof this.batteryPct === "number" ? ` ${this.batteryPct}%` : "";
+      return [{ text: `🔋${pct}`, bold: true, color: null }];
+    }
+    return this.stats.segments;
   }
 
   render() {
@@ -251,7 +329,7 @@ export default class WorkbenchBar extends View {
           .text_color(t.foreground)
           .font_family(MONO_FONT)
           .children(
-            this.stats.segments.map((s) =>
+            this.rightSegments().map((s) =>
               div()
                 .font_weight(s.bold ? 600 : 400)
                 .text_color(s.color || t.foreground)
